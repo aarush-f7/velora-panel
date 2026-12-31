@@ -1,7 +1,15 @@
 import bcrypt from 'bcryptjs';
+import mongoose from 'mongoose';
 import { z } from 'zod';
 import { User } from '../models/User.js';
-import { signToken, setAuthCookie, clearAuthCookie } from '../utils/token.js';
+import {
+  AUTH_COOKIE_NAME,
+  signToken,
+  setAuthCookie,
+  clearAuthCookie,
+  verifyToken,
+} from '../utils/token.js';
+import { recordAuditLog } from '../utils/audit.js';
 
 const INVALID_CREDENTIALS_MESSAGE = 'Invalid email or password';
 
@@ -53,6 +61,14 @@ export async function login(req, res, next) {
     const token = signToken(user);
     setAuthCookie(res, token);
 
+    await recordAuditLog({
+      actor: user,
+      action: 'auth.login',
+      entityType: 'Auth',
+      entityId: user._id,
+      metadata: { role: user.role },
+    }).catch(() => {});
+
     return res.status(200).json({
       user: user.toSafeJSON(),
     });
@@ -61,7 +77,28 @@ export async function login(req, res, next) {
   }
 }
 
-export function logout(req, res) {
+export async function logout(req, res) {
+  const token = req.cookies?.[AUTH_COOKIE_NAME];
+  if (token && typeof token === 'string') {
+    try {
+      const decoded = verifyToken(token);
+      if (decoded?.sub && mongoose.isValidObjectId(decoded.sub)) {
+        const user = await User.findById(decoded.sub).select('email role');
+        if (user) {
+          await recordAuditLog({
+            actor: user,
+            action: 'auth.logout',
+            entityType: 'Auth',
+            entityId: user._id,
+            metadata: { role: user.role },
+          });
+        }
+      }
+    } catch {
+      // Never block logout on expired/invalid token or audit write error
+    }
+  }
+
   clearAuthCookie(res);
   return res.status(200).json({ message: 'Logged out successfully' });
 }

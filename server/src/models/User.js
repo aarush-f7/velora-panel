@@ -2,6 +2,8 @@ import mongoose from 'mongoose';
 
 export const USER_ROLES = ['admin', 'manager', 'staff'];
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 const userSchema = new mongoose.Schema(
   {
     name: {
@@ -16,6 +18,7 @@ const userSchema = new mongoose.Schema(
       unique: true,
       lowercase: true,
       trim: true,
+      match: [EMAIL_REGEX, 'Please provide a valid email address'],
     },
     passwordHash: {
       type: String,
@@ -41,6 +44,8 @@ const userSchema = new mongoose.Schema(
     timestamps: true,
   }
 );
+
+userSchema.index({ role: 1, isActive: 1 });
 
 userSchema.methods.toSafeJSON = function () {
   return {
